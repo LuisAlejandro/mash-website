@@ -33,7 +33,7 @@
     "drizzle-orm": "^0.45.2",
     "feed": "^6.0.0",
     "fumadocs-core": "^16.17.9",
-    "fumadocs-mdx": "^15.4.10",
+    "fumadocs-mdx": "^15.6.3",
     "fumadocs-ui": "^16.17.9",
     "next": "16.4.6",
     "react": "19.3.1",
