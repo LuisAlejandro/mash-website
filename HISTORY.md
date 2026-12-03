@@ -1,6 +1,51 @@
 # Changelog
 
 
+## 1.4.4 (2026-12-03)
+
+### Added
+
+* Read and update one published article over the blog API. [Luis Alejandro Martínez Faneyth]
+
+* Release configuration for the first release. [Luis Alejandro Martínez Faneyth]
+
+* Release configuration for the first release. [Luis Alejandro Martínez Faneyth]
+
+
+### Changed
+
+* Document the versioned article edit contract. [Luis Alejandro Martínez Faneyth]
+
+* Match the changelog heading pattern the fleet already ships. [Luis Alejandro Martínez Faneyth]
+
+* Match the changelog heading pattern the fleet already ships. [Luis Alejandro Martínez Faneyth]
+
+
+### Fixed
+
+* Install dependencies before the release preflight. [Luis Alejandro Martínez Faneyth]
+
+* Slice markdown changelog sections in release notes. [Luis Alejandro Martínez Faneyth]
+
+* Install dependencies before the release preflight. [Luis Alejandro Martínez Faneyth]
+
+* Slice markdown changelog sections in release notes. [Luis Alejandro Martínez Faneyth]
+
+* Point the conflict nudge and maintainer docs at Winston. [Luis Alejandro Martínez Faneyth]
+
+
+### Removed
+
+* Remove the retired maintenance workflows. [LuisAlejandro]
+
+
+### Other
+
+* Fix(deps): align react@19.3.0 with react-dom peer dependency. [Cursor Agent]
+
+* Fix: run typescript-eslint with TS 6 API alongside TS 7 tsc. [Cursor Agent]
+
+
 ## 1.4.3 (2026-11-24)
 
 ### Added
