@@ -22,7 +22,8 @@
     "typegen": "next typegen",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "db:migrate:deploy": "node scripts/migrate-deploy.mjs"
+    "db:migrate:deploy": "node scripts/migrate-deploy.mjs",
+    "blog:edit-contract": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-blog-edit-contract.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

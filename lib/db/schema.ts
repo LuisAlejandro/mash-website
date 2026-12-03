@@ -2,6 +2,7 @@ import { relations } from "drizzle-orm";
 import {
   boolean,
   index,
+  integer,
   pgEnum,
   pgTable,
   text,
@@ -26,6 +27,12 @@ export const posts = pgTable("posts", {
     .notNull()
     .defaultNow()
     .$onUpdate(() => new Date()),
+  /**
+   * Optimistic-concurrency token for the edit contract. A database trigger
+   * increments it on every UPDATE, so it covers the admin form, the admin
+   * actions, and the publish endpoint alike; a conditional write compares it.
+   */
+  revision: integer("revision").notNull().default(0),
 });
 
 /**

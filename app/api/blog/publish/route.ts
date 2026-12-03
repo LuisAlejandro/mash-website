@@ -1,5 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
-
 import { NextRequest, NextResponse } from "next/server";
 
 import {
@@ -10,6 +8,7 @@ import {
   type AdminPostInput,
 } from "@/lib/blog/admin";
 import type { Post } from "@/lib/db";
+import { authorizedPublisher } from "@/lib/blog/publish-auth";
 import { revalidateAfterPostChange } from "@/lib/blog/revalidate-cache";
 import { FEATURE_BLOG } from "@/lib/features";
 import { logError } from "@/lib/logger";
@@ -45,28 +44,6 @@ interface PublishBody {
 const PURGE_WARNING =
   "Published, but clearing the CDN cache failed. The post may take up to an hour to appear.";
 
-/** An unset token denies every caller rather than admitting all of them. */
-function authorized(request: NextRequest): boolean {
-  const expected = process.env.BLOG_PUBLISH_TOKEN;
-  if (!expected) {
-    return false;
-  }
-
-  const header = request.headers.get("authorization") || "";
-  const match = header.match(/^Bearer\s+(.+)$/i);
-  const given = match?.[1]?.trim();
-  if (!given) {
-    return false;
-  }
-
-  const givenBuffer = Buffer.from(given);
-  const expectedBuffer = Buffer.from(expected);
-  return (
-    givenBuffer.length === expectedBuffer.length &&
-    timingSafeEqual(givenBuffer, expectedBuffer)
-  );
-}
-
 /** The unique violation a racing publish of the same slug produces. */
 function isSlugConflict(error: unknown): boolean {
   const code = (error as { code?: string } | null)?.code;
@@ -78,7 +55,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  if (!authorized(request)) {
+  if (!authorizedPublisher(request)) {
     return NextResponse.json({ error: "Invalid token" }, { status: 401 });
   }
 

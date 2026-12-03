@@ -1,4 +1,4 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 
 import { db, posts, type NewPost, type Post } from "@/lib/db";
 
@@ -58,6 +58,63 @@ export async function getPostById(id: string): Promise<Post | null> {
     .where(eq(posts.id, id))
     .limit(1);
   return rows[0] ?? null;
+}
+
+/** The published post an external edit addresses; drafts are not editable. */
+export async function getPublishedPostBySlug(
+  slug: string
+): Promise<Post | null> {
+  const rows = await requireDb()
+    .select()
+    .from(posts)
+    .where(
+      and(eq(posts.slug, normalizeSlug(slug)), eq(posts.status, "published"))
+    )
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+export type RevisionedBodyUpdate =
+  | { outcome: "updated"; post: Post }
+  | { outcome: "conflict"; post: Post }
+  | { outcome: "missing" };
+
+/**
+ * Replace the body of one published post only if it is still at the revision
+ * the caller read.
+ *
+ * The comparison and the write are one statement, so a writer that lands
+ * between them cannot be overwritten. The trigger from the migration bumps
+ * `revision`, which means this covers the admin form, the admin actions, and
+ * the publish endpoint without any of them having to cooperate.
+ */
+export async function updatePostBodyIfRevision(input: {
+  slug: string;
+  expectedRevision: number;
+  body: string;
+}): Promise<RevisionedBodyUpdate> {
+  const slug = normalizeSlug(input.slug);
+  const result = await requireDb().execute(sql`
+    UPDATE "posts"
+    SET "body" = ${input.body}
+    WHERE "slug" = ${slug}
+      AND "status" = 'published'
+      AND "revision" = ${input.expectedRevision}
+    RETURNING "id"
+  `);
+  const rows =
+    (result as unknown as { rows?: Record<string, unknown>[] }).rows ?? [];
+  if (rows.length > 0) {
+    const post = await getPostBySlug(slug);
+    if (!post) {
+      return { outcome: "missing" };
+    }
+    return { outcome: "updated", post };
+  }
+  const current = await getPublishedPostBySlug(slug);
+  return current
+    ? { outcome: "conflict", post: current }
+    : { outcome: "missing" };
 }
 
 /** The post a publish would replace, drafts included. */
