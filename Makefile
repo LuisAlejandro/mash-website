@@ -10,7 +10,7 @@ export HOST_UID HOST_GID
 COMPOSE = docker compose -p $(PROJECT_NAME) -f docker-compose.yml
 exec_on_docker = $(COMPOSE) exec app
 
-.PHONY: help image start stop down dependencies serve build lint format test console release release-patch release-minor release-major release-preflight undo-release
+.PHONY: help image start stop down dependencies serve build lint format test console release release-patch release-minor release-major release-preflight undo-release test-revision
 
 help:
 	@echo "Available commands:"
@@ -24,6 +24,7 @@ help:
 	@echo "  lint          - eslint inside the container"
 	@echo "  format        - prettier inside the container"
 	@echo "  test          - type-check and self-checks inside the container"
+	@echo "  test-revision - prove the conditional edit write on a disposable Postgres"
 	@echo "  console       - bash shell inside the container"
 	@echo "  release       - cut a release (VERSION_TYPE=patch|minor|major)"
 	@echo "  release-patch - cut a patch release"
@@ -63,8 +64,12 @@ test: start
 	@$(exec_on_docker) npm run type-check
 	@$(exec_on_docker) npm run docs:check
 	@$(exec_on_docker) npm run blog:check
+	@$(exec_on_docker) npm run blog:edit-contract
 	@$(exec_on_docker) npm run markdown:check
 	@$(exec_on_docker) npm run i18n:check
+
+test-revision:
+	@./scripts/check-post-revision.sh
 
 console: start
 	@$(exec_on_docker) bash
