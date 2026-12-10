@@ -1,5 +1,6 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 
+import type { PostFaq } from "@/lib/blog/types";
 import { db, posts, type NewPost, type Post } from "@/lib/db";
 
 function requireDb() {
@@ -17,6 +18,12 @@ export type AdminPostInput = {
   body: string;
   category?: string | null;
   status?: "draft" | "published";
+  /**
+   * Omitted by the admin form, which has no FAQ field: undefined leaves the
+   * stored list alone, so an admin body edit cannot silently drop FAQs that an
+   * external edit published. An empty list clears the column.
+   */
+  faqs?: PostFaq[] | null;
 };
 
 /**
@@ -44,6 +51,17 @@ function validate(input: AdminPostInput): { title: string; slug: string } {
     throw new Error("Title is required");
   }
   return { title, slug };
+}
+
+/** An empty list is stored as SQL NULL, so "no FAQ" has one representation. */
+function storedFaqs(faqs: PostFaq[] | null | undefined): PostFaq[] | null {
+  if (!faqs || faqs.length === 0) {
+    return null;
+  }
+  return faqs.map(({ question, answer }) => ({
+    question: question.trim(),
+    answer: answer.trim(),
+  }));
 }
 
 /** Every post, drafts included. Admin surfaces only. */
@@ -74,29 +92,38 @@ export async function getPublishedPostBySlug(
   return rows[0] ?? null;
 }
 
-export type RevisionedBodyUpdate =
+export type RevisionedPostUpdate =
   | { outcome: "updated"; post: Post }
   | { outcome: "conflict"; post: Post }
   | { outcome: "missing" };
 
 /**
- * Replace the body of one published post only if it is still at the revision
- * the caller read.
+ * Replace the body, and optionally the FAQs, of one published post only if it
+ * is still at the revision the caller read.
  *
  * The comparison and the write are one statement, so a writer that lands
- * between them cannot be overwritten. The trigger from the migration bumps
- * `revision`, which means this covers the admin form, the admin actions, and
- * the publish endpoint without any of them having to cooperate.
+ * between them cannot be overwritten, and a stale revision changes neither
+ * column. The trigger from the migration bumps `revision`, which means this
+ * covers the admin form, the admin actions, and the publish endpoint without
+ * any of them having to cooperate.
+ *
+ * `faqs` undefined leaves the stored list untouched; `null` clears it.
  */
-export async function updatePostBodyIfRevision(input: {
+export async function updatePostIfRevision(input: {
   slug: string;
   expectedRevision: number;
   body: string;
-}): Promise<RevisionedBodyUpdate> {
+  faqs?: PostFaq[] | null;
+}): Promise<RevisionedPostUpdate> {
   const slug = normalizeSlug(input.slug);
+  const faqs = input.faqs === undefined ? undefined : storedFaqs(input.faqs);
+  const faqAssignment =
+    faqs === undefined
+      ? sql.empty()
+      : sql`, "faqs" = ${faqs === null ? null : JSON.stringify(faqs)}::jsonb`;
   const result = await requireDb().execute(sql`
     UPDATE "posts"
-    SET "body" = ${input.body}
+    SET "body" = ${input.body}${faqAssignment}
     WHERE "slug" = ${slug}
       AND "status" = 'published'
       AND "revision" = ${input.expectedRevision}
@@ -136,6 +163,7 @@ export async function createPost(input: AdminPostInput): Promise<Post> {
     body: input.body,
     category: input.category?.trim() || null,
     status: input.status ?? "draft",
+    faqs: storedFaqs(input.faqs),
   };
 
   const rows = await requireDb().insert(posts).values(values).returning();
@@ -160,6 +188,7 @@ export async function updatePost(
       body: input.body,
       category: input.category?.trim() || null,
       status: input.status ?? "draft",
+      ...(input.faqs === undefined ? {} : { faqs: storedFaqs(input.faqs) }),
       updatedAt: new Date(),
     })
     .where(eq(posts.id, id))

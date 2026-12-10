@@ -41,6 +41,7 @@ psql_cmd() { docker exec -i "$NAME" psql -U postgres -d blog -v ON_ERROR_STOP=1 
 
 psql_file < "$ROOT/drizzle/0000_posts_init.sql" >/dev/null
 psql_file < "$ROOT/drizzle/0002_post_revision.sql" >/dev/null
+psql_file < "$ROOT/drizzle/0003_post_faqs.sql" >/dev/null
 
 psql_cmd -c "INSERT INTO posts (title, slug, body, status) VALUES ('Race', 'race', 'v1', 'published')" >/dev/null
 initial="$(psql_cmd -c "SELECT revision FROM posts WHERE slug = 'race'")"
@@ -73,6 +74,24 @@ if [ "$bumped" = "2" ]; then pass "an admin update bumps the revision without kn
 psql_cmd -c "INSERT INTO posts (title, slug, body, status) VALUES ('Draft', 'draft', 'd1', 'draft')" >/dev/null
 draft="$(psql_cmd -c "WITH w AS (UPDATE posts SET body = 'd2' WHERE slug = 'draft' AND status = 'published' AND revision = 0 RETURNING 1) SELECT count(*) FROM w")"
 if [ "$draft" = "0" ]; then pass "a draft is never updated by the published-article path"; else fail "a draft is never updated (got '$draft' rows)"; fi
+
+# A body-plus-FAQ edit is also one statement, so a stale revision must leave
+# both columns alone. This is the publish/edit contract's other half: a post
+# that gained FAQs through an edit cannot keep them while losing the body.
+psql_cmd -c "INSERT INTO posts (title, slug, body, status) VALUES ('Faq race', 'faq-race', 'v1', 'published')" >/dev/null
+psql_cmd -c "UPDATE posts SET body = 'v2', faqs = '[{\"question\":\"Q1\",\"answer\":\"A1\"}]'::jsonb WHERE slug = 'faq-race' AND status = 'published' AND revision = 0 RETURNING 1" >/dev/null
+both="$(psql_cmd -c "SELECT revision || '|' || body || '|' || (faqs->0->>'question') FROM posts WHERE slug = 'faq-race'")"
+if [ "$both" = "1|v2|Q1" ]; then pass "a body-plus-FAQ edit updates both at the expected revision"; else fail "a body-plus-FAQ edit updates both at the expected revision (got '$both')"; fi
+
+stale_faq="$(psql_cmd -c "WITH w AS (UPDATE posts SET body = 'v3', faqs = '[{\"question\":\"Q2\",\"answer\":\"A2\"}]'::jsonb WHERE slug = 'faq-race' AND revision = 0 RETURNING 1) SELECT count(*) FROM w")"
+if [ "$stale_faq" = "0" ]; then pass "a stale revision changes neither the body nor the FAQs"; else fail "a stale revision changes neither the body nor the FAQs (got '$stale_faq' rows)"; fi
+untouched_faq="$(psql_cmd -c "SELECT body || '|' || (faqs->0->>'question') FROM posts WHERE slug = 'faq-race'")"
+if [ "$untouched_faq" = "v2|Q1" ]; then pass "a stale revision leaves the newer body and FAQs intact"; else fail "a stale revision leaves the newer body and FAQs intact (got '$untouched_faq')"; fi
+
+# FAQs are optional: the column stays NULL until something publishes them.
+psql_cmd -c "INSERT INTO posts (title, slug, body, status) VALUES ('No faq', 'no-faq', 'b', 'published')" >/dev/null
+nullable="$(psql_cmd -c "SELECT coalesce(faqs::text, 'null') FROM posts WHERE slug = 'no-faq'")"
+if [ "$nullable" = "null" ]; then pass "a post without FAQs stores SQL NULL"; else fail "a post without FAQs stores SQL NULL (got '$nullable')"; fi
 
 if [ "$failures" -gt 0 ]; then
   log "$failures check(s) failed"

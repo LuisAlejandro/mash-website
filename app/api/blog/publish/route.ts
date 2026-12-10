@@ -8,6 +8,7 @@ import {
   type AdminPostInput,
 } from "@/lib/blog/admin";
 import type { Post } from "@/lib/db";
+import { parsePostFaqs } from "@/lib/blog/edit-request";
 import { authorizedPublisher } from "@/lib/blog/publish-auth";
 import { revalidateAfterPostChange } from "@/lib/blog/revalidate-cache";
 import { FEATURE_BLOG } from "@/lib/features";
@@ -26,6 +27,10 @@ import { SITE_URL } from "@/lib/site";
  * The write and the cache clear are separate outcomes on purpose. Once the row
  * exists the publish has happened, so a failed purge is reported as a warning
  * rather than an error the caller would retry into a duplicate.
+ *
+ * A publish states the whole article. `faqs` is validated here, stored as JSON,
+ * and cleared when the request carries none, so a re-publish cannot keep FAQs
+ * that the new body no longer answers.
  */
 
 export const dynamic = "force-dynamic";
@@ -39,6 +44,8 @@ interface PublishBody {
   body?: string;
   category?: string | null;
   status?: "draft" | "published";
+  /** Validated here rather than by the publisher: this is the trust boundary. */
+  faqs?: unknown;
 }
 
 const PURGE_WARNING =
@@ -91,6 +98,14 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const parsedFaqs = parsePostFaqs(payload.faqs);
+  if (!parsedFaqs.ok) {
+    return NextResponse.json(
+      { error: parsedFaqs.error },
+      { status: parsedFaqs.status }
+    );
+  }
+
   const category = payload.category?.trim() || null;
   const status: AdminPostInput["status"] =
     payload.status === "draft" ? "draft" : "published";
@@ -100,6 +115,9 @@ export async function POST(request: NextRequest) {
     body: markdown,
     category,
     status,
+    // A full publish states the article: when it carries no FAQs the row is
+    // cleared, so a re-publish cannot keep FAQs the new body no longer shows.
+    faqs: parsedFaqs.value ?? [],
   };
 
   let post: Post | undefined;

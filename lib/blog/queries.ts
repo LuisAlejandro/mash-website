@@ -33,7 +33,13 @@ function toPublicSummary(post: Post): PublicPostSummary {
 }
 
 function toPublicPost(post: Post): PublicPost {
-  return { ...toPublicSummary(post), body: post.body };
+  return {
+    ...toPublicSummary(post),
+    body: post.body,
+    // A missing list and an empty one render the same page, so the read API
+    // never makes a caller distinguish NULL from [] just to skip a section.
+    faqs: post.faqs ?? [],
+  };
 }
 
 /**

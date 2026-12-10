@@ -15,6 +15,28 @@
   min-height: 100vh;
 }
 
+/* Post FAQs: the site-wide disclosure list, spaced as the article's last block.
+   The list itself is styled in globals.css beside the homepage FAQ. */
+.post-faq {
+  margin-top: 72px;
+  padding-top: 40px;
+  border-top: 1px solid var(--line);
+}
+
+.post-faq-title {
+  margin-bottom: 24px;
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: 28px;
+  line-height: 1.2;
+  color: var(--paper);
+}
+
+.post-faq .faq-list {
+  max-width: none;
+  margin: 0;
+}
+
 #blog-page main,
 #admin-page main {
   padding: 120px 0 96px;
