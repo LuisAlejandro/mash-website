@@ -11,7 +11,10 @@ import { logError } from "@/lib/logger";
 import { markdownToHtml } from "@/lib/markdown-to-html";
 import { socialOpenGraph } from "@/lib/metadata";
 import { APP_NAME } from "@/lib/site";
-import { buildBlogPostSchema } from "@/lib/structured-data";
+import {
+  buildBlogPostFaqSchema,
+  buildBlogPostSchema,
+} from "@/lib/structured-data";
 
 type PageProps = { params: Promise<{ slug: string }> };
 
@@ -88,9 +91,14 @@ export default async function BlogPostPage({ params }: PageProps) {
     notFound();
   }
 
+  // The same array feeds the visible section and the FAQPage node, so the
+  // structured data cannot claim a question the reader cannot see.
+  const faqSchema = buildBlogPostFaqSchema(post);
+
   return (
     <div className="blog-wrap">
       <JsonLdScript data={buildBlogPostSchema(post)} />
+      {faqSchema ? <JsonLdScript data={faqSchema} /> : null}
       <Link href="/blog" className="blog-back">
         ← Blog
       </Link>
@@ -117,6 +125,27 @@ export default async function BlogPostPage({ params }: PageProps) {
           // nosemgrep: typescript.react.security.audit.react-dangerouslysetinnerhtml.react-dangerouslysetinnerhtml
           dangerouslySetInnerHTML={{ __html: await markdownToHtml(post.body) }}
         />
+        {post.faqs.length > 0 ? (
+          <section className="post-faq" aria-labelledby="post-faqs">
+            <h2 className="post-faq-title" id="post-faqs">
+              Frequently asked questions
+            </h2>
+            <div className="faq-list">
+              {post.faqs.map((item, index) => (
+                <details
+                  className="faq-item"
+                  key={`${index}-${item.question}`}
+                  open={index === 0}
+                >
+                  <summary>
+                    <span className="faq-q">{item.question}</span>
+                  </summary>
+                  <p>{item.answer}</p>
+                </details>
+              ))}
+            </div>
+          </section>
+        ) : null}
       </article>
     </div>
   );

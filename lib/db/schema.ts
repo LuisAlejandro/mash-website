@@ -3,12 +3,15 @@ import {
   boolean,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   text,
   timestamp,
   uuid,
 } from "drizzle-orm/pg-core";
+
+import type { PostFaq } from "../blog/types";
 
 /** A post is a draft until someone publishes it. Drafts are never public. */
 export const postStatusEnum = pgEnum("post_status", ["draft", "published"]);
@@ -18,6 +21,12 @@ export const posts = pgTable("posts", {
   title: text("title").notNull(),
   slug: text("slug").notNull().unique(),
   body: text("body").notNull(),
+  /**
+   * Nullable on purpose: posts that predate the FAQ contract keep SQL NULL and
+   * render exactly as before. The publish and edit routes own validation, so a
+   * row only ever holds a well-formed question/answer list.
+   */
+  faqs: jsonb("faqs").$type<PostFaq[] | null>(),
   status: postStatusEnum("status").notNull().default("draft"),
   category: text("category"),
   createdAt: timestamp("created_at", { withTimezone: true })

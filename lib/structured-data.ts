@@ -212,6 +212,34 @@ export function buildBlogPostSchema(post: PublicPost) {
   };
 }
 
+/**
+ * The post's FAQs as a `FAQPage`, or null when there are none to show.
+ *
+ * The page renders the same `post.faqs` list as a visible section, so the
+ * structured data can never claim a question the reader cannot see. A post
+ * without FAQs gets no node at all rather than an empty one.
+ */
+export function buildBlogPostFaqSchema(post: PublicPost) {
+  if (post.faqs.length === 0) {
+    return null;
+  }
+
+  const url = blogPostUrl(post.slug);
+
+  return {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "@id": `${url}#FAQPage`,
+    url,
+    mainEntity: post.faqs.map((item) => ({
+      "@type": "Question",
+      name: item.question,
+      acceptedAnswer: { "@type": "Answer", text: item.answer },
+    })),
+    isPartOf: { "@id": `${url}#BlogPosting` },
+  };
+}
+
 /** Trailing slash matches `trailingSlash: true` and the page's canonical. */
 function blogPostUrl(slug: string): string {
   return `${SITE_URL}/blog/posts/${slug}/`;

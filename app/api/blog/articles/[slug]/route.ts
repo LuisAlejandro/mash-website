@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   getPublishedPostBySlug,
   normalizeSlug,
-  updatePostBodyIfRevision,
+  updatePostIfRevision,
 } from "@/lib/blog/admin";
 import { parseBodyEdit } from "@/lib/blog/edit-request";
 import {
@@ -25,6 +25,11 @@ import { SITE_URL } from "@/lib/site";
  * is a 404, and a revision that moved after the read is a 409 rather than an
  * overwrite. The database enforces that comparison, so an edit that lands
  * between the read and the write cannot be lost.
+ *
+ * An edit may carry the article's FAQs alongside the new body. Both columns are
+ * written by the same conditional statement, so a stale revision changes
+ * neither. Omitting `faqs` leaves the stored list alone; sending an empty list
+ * clears it.
  *
  * The write and the cache clear are separate outcomes on purpose. Once the row
  * is updated the edit has happened, so a failed purge is reported as a warning
@@ -49,6 +54,7 @@ function article(post: Post) {
     revision: post.revision,
     updated_at: post.updatedAt.toISOString(),
     url: `${SITE_URL}/blog/posts/${post.slug}`,
+    faqs: post.faqs ?? [],
   };
 }
 
@@ -105,14 +111,17 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       { status: parsed.status }
     );
   }
-  const { expectedRevision, body } = parsed.value;
+  const { expectedRevision, body, faqs } = parsed.value;
 
   let result;
   try {
-    result = await updatePostBodyIfRevision({
+    result = await updatePostIfRevision({
       slug,
       expectedRevision,
       body,
+      // Absent means the caller is editing the body only and the stored FAQs
+      // should survive; an empty list is an explicit clear.
+      ...(faqs === undefined ? {} : { faqs }),
     });
   } catch (error) {
     logError("blog-articles-patch", error, { slug });

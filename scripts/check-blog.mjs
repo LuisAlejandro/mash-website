@@ -16,6 +16,16 @@ import {
   parseAdminEmailAllowlist,
 } from "../lib/auth/allowlist.ts";
 import { excerptFromBody } from "../lib/blog/excerpt.ts";
+import {
+  MAX_FAQ_COUNT,
+  MAX_FAQ_QUESTION_LENGTH,
+  parsePostFaqs,
+} from "../lib/blog/edit-request.ts";
+import {
+  buildBlogPostFaqSchema,
+  buildBlogPostSchema,
+  toJsonLdScript,
+} from "../lib/structured-data.ts";
 
 const checks = [];
 
@@ -96,6 +106,104 @@ check("a short body is returned whole, with no ellipsis", () => {
   assert.equal(excerptFromBody("Just a sentence."), "Just a sentence.");
 });
 
+// --- Post FAQs -------------------------------------------------------------
+
+check("a well-formed FAQ list is accepted and trimmed", () => {
+  const result = parsePostFaqs([
+    { question: "  Is it free? ", answer: " Yes, GPL. " },
+  ]);
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.value, [
+    { question: "Is it free?", answer: "Yes, GPL." },
+  ]);
+});
+
+check("an absent FAQ field is not the same as an empty one", () => {
+  assert.deepEqual(parsePostFaqs(undefined), { ok: true, value: undefined });
+  assert.deepEqual(parsePostFaqs(null), { ok: true, value: [] });
+  assert.deepEqual(parsePostFaqs([]), { ok: true, value: [] });
+});
+
+check("a malformed FAQ list is refused before it reaches a page", () => {
+  const tooMany = Array.from({ length: MAX_FAQ_COUNT + 1 }, (_, i) => ({
+    question: `Question ${i}?`,
+    answer: "Because.",
+  }));
+  const malformed = [
+    { not: "a list" },
+    tooMany,
+    [{ answer: "No question." }],
+    [{ question: "No answer?" }],
+    [{ question: "   ", answer: "Blank question." }],
+    [{ question: "Too long?", answer: "x".repeat(3_001) }],
+    [{ question: "x".repeat(MAX_FAQ_QUESTION_LENGTH + 1), answer: "No." }],
+    [
+      { question: "Repeated?", answer: "First." },
+      { question: "repeated?", answer: "Second." },
+    ],
+  ];
+
+  for (const value of malformed) {
+    const result = parsePostFaqs(value);
+    assert.equal(result.ok, false, JSON.stringify(value).slice(0, 80));
+    assert.equal(result.status, 422);
+  }
+});
+
+// --- FAQ structured data --------------------------------------------------
+
+const postWithFaqs = {
+  id: "p1",
+  slug: "is-it-free",
+  title: "Is it free?",
+  body: "# Yes\n\nIt is.",
+  excerpt: "Yes.",
+  category: null,
+  createdAt: "2026-12-01T00:00:00.000Z",
+  updatedAt: "2026-12-02T00:00:00.000Z",
+  faqs: [
+    { question: "Is it free?", answer: "Yes, GPL." },
+    { question: "Does it track me?", answer: "No." },
+  ],
+};
+
+check("the FAQPage node repeats the visible FAQ list", () => {
+  const schema = buildBlogPostFaqSchema(postWithFaqs);
+  assert.equal(schema["@type"], "FAQPage");
+  assert.match(schema["@id"], /\/blog\/posts\/is-it-free\/#FAQPage$/);
+  assert.deepEqual(
+    schema.mainEntity.map((entry) => [entry.name, entry.acceptedAnswer.text]),
+    postWithFaqs.faqs.map((faq) => [faq.question, faq.answer])
+  );
+});
+
+check("a post without FAQs emits no FAQPage node", () => {
+  assert.equal(buildBlogPostFaqSchema({ ...postWithFaqs, faqs: [] }), null);
+  // The article node itself still renders, as it did before FAQs existed.
+  assert.equal(
+    buildBlogPostSchema({ ...postWithFaqs, faqs: [] })["@type"],
+    "BlogPosting"
+  );
+});
+
+check("FAQ text cannot close the JSON-LD script tag", () => {
+  const hostile = {
+    ...postWithFaqs,
+    faqs: [
+      {
+        question: "</script><script>alert(1)</script>",
+        answer: '\u0000\n"quoted"',
+      },
+    ],
+  };
+  const serialized = toJsonLdScript(buildBlogPostFaqSchema(hostile));
+  assert.equal(serialized.includes("</script>"), false);
+  assert.deepEqual(
+    JSON.parse(serialized).mainEntity[0].acceptedAnswer.text,
+    '\u0000\n"quoted"'
+  );
+});
+
 // --- Run -------------------------------------------------------------------
 
 let failed = 0;
@@ -115,4 +223,4 @@ if (failed > 0) {
   process.exit(1);
 }
 
-console.log(`${checks.length} blog checks pass: allowlist and excerpts`);
+console.log(`${checks.length} blog checks pass: allowlist, excerpts, and FAQs`);

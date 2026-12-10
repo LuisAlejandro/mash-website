@@ -2,11 +2,12 @@
  * Self-check for the external article edit contract.
  *
  * The interesting part of an edit request is what it refuses: a missing or
- * non-integer revision, an empty body, or one larger than a post may be. Those
- * rules live in lib/blog/edit-request.ts with no server or database around
- * them, so they are checked directly here. The database side of the contract —
- * that a revision comparison and the write are the same statement — is proven
- * against a disposable Postgres by scripts/check-post-revision.sh.
+ * non-integer revision, an empty body, one larger than a post may be, or FAQs
+ * a page could not render. Those rules live in lib/blog/edit-request.ts with no
+ * server or database around them, so they are checked directly here. The
+ * database side of the contract — that a revision comparison and the write of
+ * body and FAQs are the same statement — is proven against a disposable
+ * Postgres by scripts/check-post-revision.sh.
  *
  * Run by `make test`, beside scripts/check-blog.mjs.
  */
@@ -14,6 +15,7 @@ import assert from "node:assert/strict";
 
 import {
   MAX_EDIT_BODY_LENGTH,
+  MAX_FAQ_COUNT,
   parseBodyEdit,
 } from "../lib/blog/edit-request.ts";
 
@@ -75,6 +77,64 @@ check("a valid edit is passed through unchanged", () => {
   const result = parseBodyEdit({ expected_revision: 12, body });
   assert.equal(result.ok, true);
   assert.deepEqual(result.value, { expectedRevision: 12, body });
+});
+
+check("an edit carries body and FAQs in one request", () => {
+  const result = parseBodyEdit({
+    expected_revision: 4,
+    body: "A corrected paragraph.",
+    faqs: [
+      { question: " Why? ", answer: " Because. " },
+      { question: "How?", answer: "Like this." },
+    ],
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.value, {
+    expectedRevision: 4,
+    body: "A corrected paragraph.",
+    faqs: [
+      { question: "Why?", answer: "Because." },
+      { question: "How?", answer: "Like this." },
+    ],
+  });
+});
+
+check("an edit that omits FAQs leaves them alone", () => {
+  const result = parseBodyEdit({ expected_revision: 4, body: "Body." });
+  assert.equal(result.ok, true);
+  assert.equal("faqs" in result.value, false);
+});
+
+check("an empty FAQ list is an explicit clear", () => {
+  const result = parseBodyEdit({
+    expected_revision: 4,
+    body: "Body.",
+    faqs: [],
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.value.faqs, []);
+});
+
+check("a malformed FAQ edit is refused", () => {
+  const malformed = [
+    "not a list",
+    [{ question: "No answer?" }],
+    [{ question: "", answer: "Blank question." }],
+    Array.from({ length: MAX_FAQ_COUNT + 1 }, (_, i) => ({
+      question: `Question ${i}?`,
+      answer: "Because.",
+    })),
+  ];
+
+  for (const faqs of malformed) {
+    const result = parseBodyEdit({
+      expected_revision: 4,
+      body: "Body.",
+      faqs,
+    });
+    assert.equal(result.ok, false, JSON.stringify(faqs).slice(0, 80));
+    assert.equal(result.status, 422);
+  }
 });
 
 let failed = 0;
